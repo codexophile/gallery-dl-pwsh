@@ -212,7 +212,7 @@ function Select-Folder {
   if ($dialog.ShowDialog() -eq 'OK') { $DestPathBox.Text = $dialog.SelectedPath }
 }
 
-function Play-NotificationSound {
+function Start-NotificationSound {
   param(
     [Parameter(Mandatory)]
     [string]$Path,
@@ -287,15 +287,15 @@ function Update-ProgressDisplay {
 function Update-ItemProgress {
   param(
     [pscustomobject]$State,
-    [string]$Event,
+    [string]$ProgressEvent,
     [string]$Path
   )
-  if ($Event -eq 'prepare') {
+  if ($ProgressEvent -eq 'prepare') {
     $State.Discovered++
     Update-ProgressDisplay -State $State
     Add-Log "Queued item: $Path" 'OUT'
   }
-  elseif ($Event -eq 'download') {
+  elseif ($ProgressEvent -eq 'download') {
     $State.Completed++
     Update-ProgressDisplay -State $State
     Add-Log "Downloaded item: $Path" 'OUT'
@@ -429,7 +429,7 @@ function Invoke-Downloads {
   $controls['DownloadBtn'].IsEnabled = $true
   if ($ErroredCount -eq 0) {
     $notificationPath = Join-Path $PSScriptRoot 'notification.wav'
-    Play-NotificationSound -Path $notificationPath -Volume $NotificationVolume
+    Start-NotificationSound -Path $notificationPath -Volume $NotificationVolume
     CountDown 15
     exitAndCloseTerminal
   }
