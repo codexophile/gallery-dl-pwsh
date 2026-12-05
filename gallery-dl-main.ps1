@@ -24,7 +24,6 @@ foreach ($name in 'TotalCount') {
   }
 }
 
-$UidPrefix = 'GfmsUid'
 
 # Get FFmpeg location and add to base parameters
 $ffmpegPath = . 'C:\mega\IDEs\powershell\ffmpeg\ffmpeg-find.ps1' -Variety yt-dlp
@@ -302,6 +301,29 @@ function Update-ItemProgress {
     Update-ProgressDisplay -State $State
     Add-Log "Downloaded item: $Path" 'OUT'
   }
+
+  if ($ProgressEvent -in @('prepare', 'download') -and $null -ne $State.MediaDirectories) {
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+      $mediaDirectory = $Path
+    }
+    elseif ($Path.EndsWith([System.IO.Path]::DirectorySeparatorChar) -or
+      $Path.EndsWith([System.IO.Path]::AltDirectorySeparatorChar)) {
+      $mediaDirectory = $Path.TrimEnd('\', '/')
+    }
+    else {
+      $mediaDirectory = [System.IO.Path]::GetDirectoryName($Path)
+    }
+    if ($mediaDirectory) {
+      $mediaDirectory = [System.IO.Path]::GetFullPath($mediaDirectory)
+      $directoryRoot = [System.IO.Path]::GetPathRoot($mediaDirectory)
+      if ($mediaDirectory.Length -gt $directoryRoot.Length) {
+        $mediaDirectory = $mediaDirectory.TrimEnd('\', '/')
+      }
+    }
+    if ($mediaDirectory -and -not $State.MediaDirectories.Contains($mediaDirectory)) {
+      [void]$State.MediaDirectories.Add($mediaDirectory)
+    }
+  }
 }
 
 function Clear-DownloadOutput {
@@ -312,10 +334,10 @@ function Clear-DownloadOutput {
   $line = $null
   while ($Capture.Output.TryDequeue([ref]$line)) {
     if ($line.StartsWith('__GDL_PREPARE__')) {
-      Update-ItemProgress -State $State -Event 'prepare' -Path $line.Substring('__GDL_PREPARE__'.Length)
+      Update-ItemProgress -State $State -ProgressEvent 'prepare' -Path $line.Substring('__GDL_PREPARE__'.Length)
     }
     elseif ($line.StartsWith('__GDL_DOWNLOAD__')) {
-      Update-ItemProgress -State $State -Event 'download' -Path $line.Substring('__GDL_DOWNLOAD__'.Length)
+      Update-ItemProgress -State $State -ProgressEvent 'download' -Path $line.Substring('__GDL_DOWNLOAD__'.Length)
     }
     else {
       Add-Log $line 'OUT'
@@ -365,6 +387,7 @@ function Invoke-Downloads {
     Discovered     = 0
     Completed      = 0
     Stopwatch      = $sw
+    MediaDirectories = [System.Collections.Generic.List[string]]::new()
   }
   Update-ProgressDisplay -State $progressState
   $i = 0
@@ -373,6 +396,7 @@ function Invoke-Downloads {
     $i++
     Add-Log "[$i/$total] Downloading $url" 'INFO'
     $completedBeforeUrl = $progressState.Completed
+    $progressState.MediaDirectories.Clear()
     $dlArgs = @('--config', $ConfigPath)
     if ($ffmpegPath) {
       $ytdlArguments = @('--ffmpeg-location', $ffmpegPath) | ConvertTo-Json -Compress
@@ -393,6 +417,7 @@ function Invoke-Downloads {
     }
     $dlArgs += @(
       '-d', $dest,
+      '--write-info-json',
       '--Print', 'prepare:__GDL_PREPARE__{_path}',
       '--Print', 'after:__GDL_DOWNLOAD__{_path}',
       $url
@@ -405,6 +430,7 @@ function Invoke-Downloads {
     $psi.RedirectStandardError = $true
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
+    $downloadStartedAt = [datetime]::UtcNow
     $proc = [System.Diagnostics.Process]::Start($psi)
     $capture = [GalleryDlOutputCapture]::new($proc)
     $capture.Begin()
@@ -415,6 +441,36 @@ function Invoke-Downloads {
     $proc.WaitForExit()
     Clear-DownloadOutput -Capture $capture -State $progressState
     $downloadedForUrl = $progressState.Completed - $completedBeforeUrl
+    $infoJsonPaths = @(
+      Get-InfoJsonPaths `
+        -MediaPaths $progressState.MediaDirectories `
+        -Destination $dest `
+        -NotBeforeUtc $downloadStartedAt
+    )
+    $foundInfoJsonCount = 0
+    foreach ($infoJsonPath in $infoJsonPaths) {
+      if (-not (Test-Path -LiteralPath $infoJsonPath -PathType Leaf)) {
+        continue
+      }
+      $foundInfoJsonCount++
+      try {
+        $InfoJSONFormatted = Get-Content -LiteralPath $infoJsonPath -Raw -Encoding utf8 -ErrorAction Stop |
+          ConvertFrom-Json -ErrorAction Stop
+        $archivedPath = Save-InfoJsonArchive `
+          -InfoJSONFormatted $InfoJSONFormatted `
+          -ArchiveDirectory (Join-Path $PSScriptRoot 'archive') `
+          -UidPrefix 'GfmsUid'
+        Add-Log "Archived info.json: $archivedPath" 'OK'
+      }
+      catch {
+        Add-Log "Could not archive info.json '$infoJsonPath': $($_.Exception.Message)" 'ERROR'
+        $ErroredCount++
+      }
+    }
+    if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0 -and $foundInfoJsonCount -eq 0) {
+      Add-Log "No info.json was generated for: $url" 'ERROR'
+      $ErroredCount++
+    }
     if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0) {
       Add-Log "Completed: $url ($downloadedForUrl file(s))" 'OK'
     }

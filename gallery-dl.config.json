@@ -6,7 +6,7 @@
         "uid_{user_id} upfbid_{user_pfbid} - {username}",
         "set:{set_id}"
       ],
-      "filename": "uid_{user_id} upfbid_{user_pfbid} set_{set_id} id_{id} _{num}.{extension}",
+      "filename": "uid_{user_id} set_{set_id} id_{id} _{num}.{extension}",
       "loop": true
     },
     "instagram": {
