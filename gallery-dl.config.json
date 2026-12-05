@@ -1,5 +1,12 @@
 {
   "extractor": {
+    "tiktok": {
+      "directory": [
+        "tiktok",
+        "uid_{author['id']} vanity_{author['uniqueId']} - nick_{author['nickname']} - {username}"
+      ],
+      "filename": "uid_{author['id']} vanity_{author['uniqueId']} nick_{author['nickname']} id_{id} _{num}.{extension}"
+    },
     "facebook": {
       "directory": [
         "facebook",

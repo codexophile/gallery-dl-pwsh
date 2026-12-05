@@ -13,9 +13,11 @@ param(
   [int]$TotalCount
 )
 
+Clear-Host
 Set-Location $PSScriptRoot
 . ..\#lib\functions.ps1
 . .\gallery-dl-functions.ps1
+Show-PassedArgumentTable
 
 foreach ($name in 'TotalCount') {
   if ($PSBoundParameters.ContainsKey($name) -and "$($PSBoundParameters[$name])" -eq '0') {
@@ -383,10 +385,10 @@ function Invoke-Downloads {
   $controls['DownloadBtn'].IsEnabled = $false
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   $progressState = [pscustomobject]@{
-    EstimatedTotal = $estimatedTotal
-    Discovered     = 0
-    Completed      = 0
-    Stopwatch      = $sw
+    EstimatedTotal   = $estimatedTotal
+    Discovered       = 0
+    Completed        = 0
+    Stopwatch        = $sw
     MediaDirectories = [System.Collections.Generic.List[string]]::new()
   }
   Update-ProgressDisplay -State $progressState
