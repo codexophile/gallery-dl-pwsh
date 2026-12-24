@@ -29,10 +29,15 @@ function Add-UrlsFromText {
         Where-Object { $_ -match '^https?://' } |
           Select-Object -Unique
   foreach ($u in $urls) {
-    if (-not $UrlListBox.Items.Contains($u)) {
-      [void]$UrlListBox.Items.Add($u)
+    $existingItem = $script:UrlItems | Where-Object { $_.Url -eq $u } | Select-Object -First 1
+    if (-not $existingItem) {
+      [void]$script:UrlItems.Add([pscustomobject]@{
+        Url    = $u
+        Status = 'Pending'
+      })
     }
   }
+  if ($urls) { Refresh-UrlList }
   if ($urls) { Add-Log "Added $($urls.Count) URL(s)." }
 }
 

@@ -128,6 +128,34 @@ Set-Variable -Name LogBox -Value $controls['LogBox'] -Scope Script
 Set-Variable -Name CookiesFromBrowserCheckBox -Value $controls['CookiesFromBrowserCheckBox'] -Scope Script
 Set-Variable -Name BrowserComboBox -Value $controls['BrowserComboBox'] -Scope Script
 Set-Variable -Name BrowserProfileComboBox -Value $controls['BrowserProfileComboBox'] -Scope Script
+Set-Variable -Name StatusFilterComboBox -Value $controls['StatusFilterComboBox'] -Scope Script
+Set-Variable -Name UrlItems -Value ([System.Collections.Generic.List[object]]::new()) -Scope Script
+
+<#
+.SYNOPSIS
+Refreshes the visible URL list using the selected status filter.
+
+.DESCRIPTION
+Rebuilds the list box from the URL records while leaving the complete URL
+collection intact for downloads.
+
+.EXAMPLE
+Refresh-UrlList
+#>
+function Refresh-UrlList {
+  $selectedStatus = [string]$StatusFilterComboBox.SelectedItem
+  $UrlListBox.Items.Clear()
+  foreach ($urlItem in $script:UrlItems) {
+    if ($selectedStatus -eq 'All statuses' -or $urlItem.Status -eq $selectedStatus) {
+      [void]$UrlListBox.Items.Add($urlItem)
+    }
+  }
+}
+
+foreach ($statusFilter in @('All statuses', 'Failed', 'Passed', 'Pending')) {
+  [void]$StatusFilterComboBox.Items.Add($statusFilter)
+}
+$StatusFilterComboBox.SelectedIndex = 0
 
 $browserProfiles = Get-BrowserProfiles
 foreach ($browser in ($browserProfiles.Keys | Sort-Object)) {
@@ -394,9 +422,9 @@ function Invoke-Downloads {
     Add-Log "Cannot access destination path '$dest': $($_.Exception.Message)" 'ERROR'
     return
   }
-  $urls = @($UrlListBox.Items | ForEach-Object { $_ })
-  if (-not $urls) { Add-Log 'No URLs to download.' 'WARN'; return }
-  $estimatedTotal = $urls.Count
+  $downloadItems = @($script:UrlItems)
+  if (-not $downloadItems) { Add-Log 'No URLs to download.' 'WARN'; return }
+  $estimatedTotal = $downloadItems.Count
   if ($TotalItemsBox.Text.Trim()) {
     if (-not [int]::TryParse($TotalItemsBox.Text.Trim(), [ref]$estimatedTotal) -or
       $estimatedTotal -le 0) {
@@ -407,7 +435,7 @@ function Invoke-Downloads {
   $galleryDl = Get-GalleryDlExecutable
   Add-Log "Using: $galleryDl"
   Add-Log "Output root: $dest (gallery-dl may create subfolders from the configuration)"
-  $total = $urls.Count
+  $total = $downloadItems.Count
   $ProgressBar.Minimum = 0; $ProgressBar.Maximum = 1; $ProgressBar.Value = 0
   $ProgressLabel.Text = '0/0 items'
   $EtaLabel.Text = 'ETA: --:--:--'
@@ -424,12 +452,16 @@ function Invoke-Downloads {
   Update-ProgressDisplay -State $progressState
   $i = 0
   $ErroredCount = 0
-  foreach ($url in $urls) {
+  foreach ($downloadItem in $downloadItems) {
+    $downloadItem.Status = 'Pending'
+    Refresh-UrlList
+    $url = $downloadItem.Url
     $i++
     Add-Log "[$i/$total] Downloading $url" 'INFO'
     $completedBeforeUrl = $progressState.Completed
     $progressState.MediaDirectories.Clear()
     $progressState.MediaPaths.Clear()
+    $urlFailed = $false
     $dlArgs = @('--config', $ConfigPath)
     if ($ffmpegPath) {
       $ytdlArguments = @('--ffmpeg-location', $ffmpegPath) | ConvertTo-Json -Compress
@@ -500,6 +532,7 @@ function Invoke-Downloads {
       catch {
         Add-Log "Could not archive info.json '$infoJsonPath': $($_.Exception.Message)" 'ERROR'
         $ErroredCount++
+        $urlFailed = $true
       }
     }
 
@@ -536,11 +569,13 @@ function Invoke-Downloads {
       catch {
         Add-Log "Could not archive per-media metadata '$mediaMetadataPath': $($_.Exception.Message)" 'ERROR'
         $ErroredCount++
+        $urlFailed = $true
       }
     }
     if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0 -and $foundMetadataCount -eq 0) {
       Add-Log "No gallery or per-media metadata was generated for: $url" 'ERROR'
       $ErroredCount++
+      $urlFailed = $true
     }
     if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0) {
       Add-Log "Completed: $url ($downloadedForUrl file(s))" 'OK'
@@ -551,7 +586,10 @@ function Invoke-Downloads {
     else {
       Add-Log "Failed (code $($proc.ExitCode)): $url" 'ERROR'
       $ErroredCount++
+      $urlFailed = $true
     }
+    $downloadItem.Status = if ($urlFailed) { 'Failed' } else { 'Passed' }
+    Refresh-UrlList
   }
   $sw.Stop()
   Add-Log "All done in $([math]::Round($sw.Elapsed.TotalSeconds,2))s" 'DONE'
@@ -579,10 +617,16 @@ $controls['PasteBtn'].Add_Click({
   })
 $controls['RemoveBtn'].Add_Click({
     $sel = @($UrlListBox.SelectedItems | ForEach-Object { $_ })
-    foreach ($s in $sel) { $UrlListBox.Items.Remove($s) }
+    foreach ($s in $sel) { [void]$script:UrlItems.Remove($s) }
+    Refresh-UrlList
     if ($sel) { Add-Log "Removed $($sel.Count) item(s)." }
   })
-$controls['ClearBtn'].Add_Click({ $UrlListBox.Items.Clear(); Add-Log 'Cleared URL list.' })
+$controls['ClearBtn'].Add_Click({
+    $script:UrlItems.Clear()
+    Refresh-UrlList
+    Add-Log 'Cleared URL list.'
+  })
+$StatusFilterComboBox.Add_SelectionChanged({ Refresh-UrlList })
 $controls['DownloadBtn'].Add_Click({ Invoke-Downloads })
 $controls['CopyLogBtn'].Add_Click({ [System.Windows.Clipboard]::SetText($LogBox.Text); Add-Log 'Log copied to clipboard.' })
 

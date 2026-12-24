@@ -7,6 +7,9 @@ Simple Windows PowerShell GUI front-end for [gallery-dl](https://github.com/mikf
 - Destination folder picker
 - Optional browser cookie loading with browser and profile selection
 - List of URLs (add, paste, drag & drop, remove, clear)
+- Per-URL pending, passed, and failed statuses, with failed items highlighted
+- URL list filtering by status (all, failed, passed, or pending)
+- Dark-styled lists and dropdowns with clear hover and selection states
 - Optional estimated total media-item input for the progress bar
 - Per-media-item progress bar, `HH:mm:ss` ETA, and log output (stdout / stderr separated by tag)
 - Archived gallery metadata for each URL downloaded
@@ -67,6 +70,11 @@ more items, the progress bar maximum expands automatically. Once at least one it
 has completed, the UI displays the estimated remaining time as `HH:mm:ss`; it is
 based on the observed completion rate and is unavailable until progress begins.
 Output and errors are appended to the log as gallery-dl emits them.
+Each URL in the list starts as **Pending** and changes to **Passed** or
+**Failed** when processing finishes. Failed URLs are highlighted in red. Use
+the status dropdown beside the URL controls to show all URLs or only failed,
+passed, or pending ones; filtering the list does not change which URLs the
+**Download** button processes.
 
 The destination is the output root. The included configuration organizes Facebook
 sets below that root as `facebook\<username>\set_<id>`, so files may not appear
