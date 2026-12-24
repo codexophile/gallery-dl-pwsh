@@ -287,6 +287,27 @@ function Update-ProgressDisplay {
   $EtaLabel.Text = "ETA: $($eta.ToString('hh\:mm\:ss'))"
 }
 
+<#
+.SYNOPSIS
+Updates download progress and records paths needed to archive metadata.
+
+.DESCRIPTION
+Tracks completed media paths for their per-file metadata sidecars and tracks
+containing directories for gallery-level info.json files.
+
+.PARAMETER State
+The [pscustomobject] current download progress state.
+
+.PARAMETER ProgressEvent
+The [string] gallery-dl event name, such as prepare or download.
+
+.PARAMETER Path
+The [string] media path reported by gallery-dl.
+
+.EXAMPLE
+Update-ItemProgress -State $progressState -ProgressEvent 'download' `
+  -Path 'C:\Downloads\image.jpg'
+#>
 function Update-ItemProgress {
   param(
     [pscustomobject]$State,
@@ -324,6 +345,14 @@ function Update-ItemProgress {
     }
     if ($mediaDirectory -and -not $State.MediaDirectories.Contains($mediaDirectory)) {
       [void]$State.MediaDirectories.Add($mediaDirectory)
+    }
+  }
+
+  if ($ProgressEvent -eq 'download' -and $null -ne $State.MediaPaths -and
+    -not (Test-Path -LiteralPath $Path -PathType Container)) {
+    $mediaPath = [System.IO.Path]::GetFullPath($Path)
+    if (-not $State.MediaPaths.Contains($mediaPath)) {
+      [void]$State.MediaPaths.Add($mediaPath)
     }
   }
 }
@@ -390,6 +419,7 @@ function Invoke-Downloads {
     Completed        = 0
     Stopwatch        = $sw
     MediaDirectories = [System.Collections.Generic.List[string]]::new()
+    MediaPaths       = [System.Collections.Generic.List[string]]::new()
   }
   Update-ProgressDisplay -State $progressState
   $i = 0
@@ -399,6 +429,7 @@ function Invoke-Downloads {
     Add-Log "[$i/$total] Downloading $url" 'INFO'
     $completedBeforeUrl = $progressState.Completed
     $progressState.MediaDirectories.Clear()
+    $progressState.MediaPaths.Clear()
     $dlArgs = @('--config', $ConfigPath)
     if ($ffmpegPath) {
       $ytdlArguments = @('--ffmpeg-location', $ffmpegPath) | ConvertTo-Json -Compress
@@ -420,6 +451,8 @@ function Invoke-Downloads {
     $dlArgs += @(
       '-d', $dest,
       '--write-info-json',
+      '--write-metadata',
+      '--option', 'postprocessor.metadata.private=true',
       '--Print', 'prepare:__GDL_PREPARE__{_path}',
       '--Print', 'after:__GDL_DOWNLOAD__{_path}',
       $url
@@ -449,12 +482,12 @@ function Invoke-Downloads {
         -Destination $dest `
         -NotBeforeUtc $downloadStartedAt
     )
-    $foundInfoJsonCount = 0
+    $foundMetadataCount = 0
     foreach ($infoJsonPath in $infoJsonPaths) {
       if (-not (Test-Path -LiteralPath $infoJsonPath -PathType Leaf)) {
         continue
       }
-      $foundInfoJsonCount++
+      $foundMetadataCount++
       try {
         $InfoJSONFormatted = Get-Content -LiteralPath $infoJsonPath -Raw -Encoding utf8 -ErrorAction Stop |
           ConvertFrom-Json -ErrorAction Stop
@@ -469,8 +502,44 @@ function Invoke-Downloads {
         $ErroredCount++
       }
     }
-    if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0 -and $foundInfoJsonCount -eq 0) {
-      Add-Log "No info.json was generated for: $url" 'ERROR'
+
+    $mediaMetadataPaths = @(
+      Get-MediaMetadataJsonPaths `
+        -MediaPaths $progressState.MediaPaths `
+        -NotBeforeUtc $downloadStartedAt
+    )
+    foreach ($mediaMetadataPath in $mediaMetadataPaths) {
+      $foundMetadataCount++
+      try {
+        $MediaMetadata = Get-Content -LiteralPath $mediaMetadataPath -Raw -Encoding utf8 -ErrorAction Stop |
+          ConvertFrom-Json -ErrorAction Stop
+        $mediaPath = $mediaMetadataPath.Substring(0, $mediaMetadataPath.Length - '.json'.Length)
+        $fallbackInfoJsonPath = @(
+          Get-InfoJsonPaths `
+            -MediaPaths @($mediaPath) `
+            -Destination $dest `
+            -NotBeforeUtc $downloadStartedAt
+        ) | Select-Object -First 1
+        $FallbackMetadata = $null
+        if ($fallbackInfoJsonPath) {
+          $FallbackMetadata = Get-Content -LiteralPath $fallbackInfoJsonPath -Raw -Encoding utf8 -ErrorAction Stop |
+            ConvertFrom-Json -ErrorAction Stop
+        }
+
+        $archivedPath = Save-InfoJsonArchive `
+          -InfoJSONFormatted $MediaMetadata `
+          -ArchiveDirectory (Join-Path $PSScriptRoot 'archive') `
+          -UidPrefix 'GfmsUid' `
+          -FallbackMetadata $FallbackMetadata
+        Add-Log "Archived per-media metadata: $archivedPath" 'OK'
+      }
+      catch {
+        Add-Log "Could not archive per-media metadata '$mediaMetadataPath': $($_.Exception.Message)" 'ERROR'
+        $ErroredCount++
+      }
+    }
+    if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0 -and $foundMetadataCount -eq 0) {
+      Add-Log "No gallery or per-media metadata was generated for: $url" 'ERROR'
       $ErroredCount++
     }
     if ($proc.ExitCode -eq 0 -and $downloadedForUrl -gt 0) {

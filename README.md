@@ -74,21 +74,27 @@ directly in the selected folder. A successful process with no downloaded items i
 reported as a warning, rather than as a completed download.
 
 Every URL is processed with gallery-dl's `--write-info-json` option. The wrapper
-copies the generated metadata into an `archive` folder beside the script and
-formats it as JSON. Archive names include the uploader ID, extractor, post/set/
-tweet ID, and a fresh unique ID. It uses `user_pfbid` for Facebook, `owner_id`
-for Instagram, and `author.id` for Twitter when those fields are available.
+also enables gallery-dl's per-file metadata output and copies both gallery-level
+and individual-media metadata into an `archive` folder beside the script. Each
+archive file contains all metadata fields provided by gallery-dl, including
+fields it normally filters from metadata output. Media metadata is combined with
+its related gallery metadata when available, so gallery fields such as
+`first_photo_id` are retained when an individual item has no ID. Archive names
+include the uploader ID, extractor, media/post/set/tweet ID, and a fresh unique
+ID. It uses `user_pfbid` for Facebook, `owner_id` for Instagram, and `author.id`
+for Twitter when those fields are available.
 For example:
 
 ```text
 archive\upfbid_123456 - (facebook)789012-GfmsUid_a1B2c3D4eF.info.json
+archive\userId_100057253302227 - (facebook)1467428448508918-GfmsUid_k4L5m6N7oP.info.json
 archive\ownerId_123456 - (instagram)789012-GfmsUid_f6G7h8J9kL.info.json
 archive\authorId_123456 - (twitter)789012-GfmsUid_m1N2p3Q4rS.info.json
 ```
 
-The original `info.json` generated under the selected destination is left in
-place; the uniquely named archive copy prevents later URLs from overwriting the
-archived metadata.
+Gallery-level `info.json` and per-media `.json` metadata files generated under
+the selected destination are left in place. The uniquely named archive copies
+prevent later URLs or media items from overwriting archived metadata.
 
 The wrapper also handles Windows paths ending in a backslash when launching
 gallery-dl, so a selected folder such as `C:\Users\you\Downloads\` is valid.

@@ -40,6 +40,37 @@ function Test-GalleryDlInstalled {
   try { [void](Get-GalleryDlExecutable); return $true } catch { Add-Log $_.Exception.Message 'ERROR'; return $false }
 }
 
+<#
+.SYNOPSIS
+Archives gallery-dl metadata without dropping fields.
+
+.DESCRIPTION
+Combines per-media metadata with related gallery metadata, preferring
+per-media values, then writes the complete object to a uniquely named archive
+file. Gallery metadata supplies fields such as first_photo_id when a media item
+does not provide them itself.
+
+.PARAMETER InfoJSONFormatted
+The [psobject] gallery or media metadata object to archive.
+
+.PARAMETER ArchiveDirectory
+The [string] directory where the archive file is written.
+
+.PARAMETER UidPrefix
+The [string] prefix used in the unique part of the archive filename.
+
+.PARAMETER FallbackMetadata
+The optional [psobject] related gallery metadata used to fill fields absent
+from the media metadata.
+
+.OUTPUTS
+[string] The full path to the archived JSON file.
+
+.EXAMPLE
+$archivePath = Save-InfoJsonArchive -InfoJSONFormatted $mediaMetadata `
+  -ArchiveDirectory '.\archive' -UidPrefix 'GfmsUid' `
+  -FallbackMetadata $galleryMetadata
+#>
 function Save-InfoJsonArchive {
   param(
     [Parameter(Mandatory)]
@@ -47,8 +78,23 @@ function Save-InfoJsonArchive {
     [Parameter(Mandatory)]
     [string]$ArchiveDirectory,
     [Parameter(Mandatory)]
-    [string]$UidPrefix
+    [string]$UidPrefix,
+    [psobject]$FallbackMetadata
   )
+
+  if ($FallbackMetadata) {
+    $combinedMetadata = [ordered]@{}
+    foreach ($property in $FallbackMetadata.PSObject.Properties) {
+      $combinedMetadata[$property.Name] = $property.Value
+    }
+    foreach ($property in $InfoJSONFormatted.PSObject.Properties) {
+      if (-not $combinedMetadata.Contains($property.Name) -or
+        $null -ne $property.Value) {
+        $combinedMetadata[$property.Name] = $property.Value
+      }
+    }
+    $InfoJSONFormatted = [pscustomobject]$combinedMetadata
+  }
 
   $extractorName = [string]$InfoJSONFormatted.category
   if (-not $extractorName) {
@@ -64,14 +110,17 @@ function Save-InfoJsonArchive {
         [pscustomobject]@{ Prefix = 'upfbid'; Value = $InfoJSONFormatted.user_pfbid }
         [pscustomobject]@{ Prefix = 'userId'; Value = $InfoJSONFormatted.user_id }
       )
-      $contentIdFields = @('set_id', 'post_id', 'id', 'user_id')
+      $contentIdFields = @(
+        'id', 'media_id', 'photo_id', 'video_id', 'first_photo_id',
+        'set_id', 'post_id', 'user_id'
+      )
     }
     'instagram' {
       $uploaderCandidates = @(
         [pscustomobject]@{ Prefix = 'ownerId'; Value = $InfoJSONFormatted.owner_id }
         [pscustomobject]@{ Prefix = 'userId'; Value = $InfoJSONFormatted.user_id }
       )
-      $contentIdFields = @('post_id', 'id', 'post_shortcode', 'user_id')
+      $contentIdFields = @('id', 'media_id', 'post_id', 'post_shortcode', 'user_id')
     }
     'twitter' {
       $uploaderCandidates = @(
@@ -79,7 +128,7 @@ function Save-InfoJsonArchive {
         [pscustomobject]@{ Prefix = 'authorId'; Value = $InfoJSONFormatted.author_id }
         [pscustomobject]@{ Prefix = 'userId'; Value = $InfoJSONFormatted.user_id }
       )
-      $contentIdFields = @('tweet_id', 'id', 'user_id')
+      $contentIdFields = @('media_id', 'id', 'tweet_id', 'user_id')
     }
     default {
       $uploaderCandidates = @(
@@ -88,7 +137,10 @@ function Save-InfoJsonArchive {
         [pscustomobject]@{ Prefix = 'upfbid'; Value = $InfoJSONFormatted.user_pfbid }
         [pscustomobject]@{ Prefix = 'userId'; Value = $InfoJSONFormatted.user_id }
       )
-      $contentIdFields = @('post_id', 'set_id', 'tweet_id', 'id', 'post_shortcode', 'user_id')
+      $contentIdFields = @(
+        'media_id', 'photo_id', 'video_id', 'id', 'first_photo_id',
+        'post_id', 'set_id', 'tweet_id', 'post_shortcode', 'user_id'
+      )
     }
   }
 
@@ -141,6 +193,53 @@ function Save-InfoJsonArchive {
     ConvertTo-Json -Depth 100 -ErrorAction Stop |
       Out-File -LiteralPath $InfoJsonPath -Encoding utf8 -ErrorAction Stop
   return $InfoJsonPath
+}
+
+<#
+.SYNOPSIS
+Finds gallery-dl per-media metadata sidecars for downloaded files.
+
+.DESCRIPTION
+Returns newly written JSON sidecars created by gallery-dl's metadata
+postprocessor. The sidecar is adjacent to its media file and has a .json
+suffix.
+
+.PARAMETER MediaPaths
+Downloaded [string] media file paths to check.
+
+.PARAMETER NotBeforeUtc
+The [datetime] earliest acceptable sidecar modification time.
+
+.OUTPUTS
+[string[]] Unique full paths to matching metadata sidecars.
+
+.EXAMPLE
+$metadataPaths = Get-MediaMetadataJsonPaths -MediaPaths $downloadedFiles `
+  -NotBeforeUtc $downloadStartedAt
+#>
+function Get-MediaMetadataJsonPaths {
+  param(
+    [Parameter(Mandatory)]
+    [AllowEmptyCollection()]
+    [string[]]$MediaPaths,
+    [Parameter(Mandatory)]
+    [datetime]$NotBeforeUtc
+  )
+
+  $metadataJsonPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+  foreach ($mediaPath in $MediaPaths) {
+    if (-not $mediaPath) { continue }
+
+    $metadataJsonPath = [System.IO.Path]::GetFullPath("$mediaPath.json")
+    if (Test-Path -LiteralPath $metadataJsonPath -PathType Leaf) {
+      $metadataJson = Get-Item -LiteralPath $metadataJsonPath -ErrorAction Stop
+      if ($metadataJson.LastWriteTimeUtc -ge $NotBeforeUtc) {
+        [void]$metadataJsonPaths.Add($metadataJson.FullName)
+      }
+    }
+  }
+
+  return @($metadataJsonPaths)
 }
 
 function Get-InfoJsonPaths {
