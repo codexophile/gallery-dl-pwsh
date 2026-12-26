@@ -336,8 +336,13 @@
         <TextBox Name="LogBox" Grid.Row="0" IsReadOnly="True" TextWrapping="Wrap"
           AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Background="#1e1e1e"
           Foreground="#c8c8c8" BorderThickness="0" />
-        <Button Name="CopyLogBtn" Grid.Row="1" Content="Copy Log" HorizontalAlignment="Right"
-          Margin="4" Width="90" />
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+          <TextBlock Name="CountdownLabel" VerticalAlignment="Center" Margin="4"
+            Visibility="Collapsed" />
+          <Button Name="CancelCountdownBtn" Content="Cancel countdown" Margin="4"
+            Visibility="Collapsed" />
+          <Button Name="CopyLogBtn" Content="Copy Log" Margin="4" Width="90" />
+        </StackPanel>
       </Grid>
     </GroupBox>
   </Grid>

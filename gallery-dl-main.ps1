@@ -407,7 +407,52 @@ function Clear-DownloadOutput {
   }
 }
 
+<#
+.SYNOPSIS
+Starts a GUI countdown to close the wrapper after successful downloads.
+
+.DESCRIPTION
+Displays the remaining time in the main window and allows the user to cancel
+the automatic close.
+
+.PARAMETER Seconds
+The number of seconds before the window closes.
+
+.EXAMPLE
+Start-AutoCloseCountdown -Seconds 15
+#>
+function Start-AutoCloseCountdown {
+  param(
+    [ValidateRange(1, 3600)]
+    [int]$Seconds = 15
+  )
+
+  $script:AutoCloseSecondsRemaining = $Seconds
+  $controls['CountdownLabel'].Text = "Closing in $script:AutoCloseSecondsRemaining seconds..."
+  $controls['CountdownLabel'].Visibility = [System.Windows.Visibility]::Visible
+  $controls['CancelCountdownBtn'].Visibility = [System.Windows.Visibility]::Visible
+  $script:AutoCloseTimer.Start()
+}
+
+$script:AutoCloseTimer = [System.Windows.Threading.DispatcherTimer]::new()
+$script:AutoCloseTimer.Interval = [TimeSpan]::FromSeconds(1)
+$script:AutoCloseTimer.Add_Tick({
+    $script:AutoCloseSecondsRemaining--
+    if ($script:AutoCloseSecondsRemaining -le 0) {
+      $script:AutoCloseTimer.Stop()
+      $Window.Close()
+      return
+    }
+
+    $controls['CountdownLabel'].Text = "Closing in $script:AutoCloseSecondsRemaining seconds..."
+  })
+
 function Invoke-Downloads {
+  if ($script:AutoCloseTimer.IsEnabled) {
+    $script:AutoCloseTimer.Stop()
+    $controls['CountdownLabel'].Visibility = [System.Windows.Visibility]::Collapsed
+    $controls['CancelCountdownBtn'].Visibility = [System.Windows.Visibility]::Collapsed
+  }
   if (-not (Test-GalleryDlInstalled)) { return }
   $dest = $DestPathBox.Text.Trim()
   if (-not $dest) { Add-Log 'Destination path is empty.' 'WARN'; return }
@@ -484,7 +529,7 @@ function Invoke-Downloads {
       '-d', $dest,
       '--write-info-json',
       '--write-metadata',
-      '--option', 'postprocessor.metadata.private=true',
+      '--postprocessor-option', 'metadata.private=true',
       '--Print', 'prepare:__GDL_PREPARE__{_path}',
       '--Print', 'after:__GDL_DOWNLOAD__{_path}',
       $url
@@ -597,8 +642,7 @@ function Invoke-Downloads {
   if ($ErroredCount -eq 0) {
     $notificationPath = Join-Path $PSScriptRoot 'notification.wav'
     Start-NotificationSound -Path $notificationPath -Volume $NotificationVolume
-    CountDown 15
-    exitAndCloseTerminal
+    Start-AutoCloseCountdown -Seconds 15
   }
 }
 
@@ -628,6 +672,11 @@ $controls['ClearBtn'].Add_Click({
   })
 $StatusFilterComboBox.Add_SelectionChanged({ Refresh-UrlList })
 $controls['DownloadBtn'].Add_Click({ Invoke-Downloads })
+$controls['CancelCountdownBtn'].Add_Click({
+    $script:AutoCloseTimer.Stop()
+    $controls['CountdownLabel'].Text = 'Automatic close cancelled.'
+    $controls['CancelCountdownBtn'].Visibility = [System.Windows.Visibility]::Collapsed
+  })
 $controls['CopyLogBtn'].Add_Click({ [System.Windows.Clipboard]::SetText($LogBox.Text); Add-Log 'Log copied to clipboard.' })
 
 # Drag & Drop support
@@ -652,6 +701,7 @@ Set-ConfiguredBrowser
 Update-BrowserControls
 
 $Window.add_Closing({
+    $script:AutoCloseTimer.Stop()
     if ($script:NotificationPlayer) {
       $script:NotificationPlayer.Close()
     }

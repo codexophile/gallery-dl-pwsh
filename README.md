@@ -14,6 +14,7 @@ Simple Windows PowerShell GUI front-end for [gallery-dl](https://github.com/mikf
 - Per-media-item progress bar, `HH:mm:ss` ETA, and log output (stdout / stderr separated by tag)
 - Archived gallery metadata for each URL downloaded
 - Copy log to clipboard
+- Successful downloads start a 15-second auto-close countdown in the GUI, which can be cancelled
 
 ## Requirements
 
@@ -48,6 +49,8 @@ it when exactly one detected browser has a matching profile; otherwise, select
 the browser and profile in the UI.
 
 When all downloads complete successfully, the wrapper plays `notification.wav`.
+The main window then displays a 15-second countdown before closing. Click
+**Cancel countdown** to keep the window open.
 Adjust its playback volume from 0 (muted) to 100 (full volume), for example:
 
 ```powershell
@@ -82,11 +85,11 @@ directly in the selected folder. A successful process with no downloaded items i
 reported as a warning, rather than as a completed download.
 
 Every URL is processed with gallery-dl's `--write-info-json` option. The wrapper
-also enables gallery-dl's per-file metadata output and copies both gallery-level
-and individual-media metadata into an `archive` folder beside the script. Each
-archive file contains all metadata fields provided by gallery-dl, including
-fields it normally filters from metadata output. Media metadata is combined with
-its related gallery metadata when available, so gallery fields such as
+also enables gallery-dl's per-file metadata output, including private metadata
+fields, and copies both gallery-level and individual-media metadata into an
+`archive` folder beside the script. Each archive file contains all metadata
+fields provided by gallery-dl. Media metadata is combined with its related
+gallery metadata when available, so gallery fields such as
 `first_photo_id` are retained when an individual item has no ID. Archive names
 include the uploader ID, extractor, media/post/set/tweet ID, and a fresh unique
 ID. It uses `user_pfbid` for Facebook, `owner_id` for Instagram, and `author.id`
